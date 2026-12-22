@@ -1,0 +1,60 @@
+{
+  "name": "terminal-speed-dial-local",
+  "displayName": "Terminal Speed Dial (Local)",
+  "description": "Botões de comandos por projeto na consola ativa",
+  "version": "0.0.1",
+  "publisher": "local",
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "main": "./extension.js",
+  "activationEvents": [
+    "onView:terminalSpeedDial.buttons"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "panel": [
+        {
+          "id": "terminalSpeedDial",
+          "title": "Speed Dial",
+          "icon": "resources/terminal.svg"
+        }
+      ]
+    },
+    "views": {
+      "terminalSpeedDial": [
+        {
+          "type": "webview",
+          "id": "terminalSpeedDial.buttons",
+          "name": "Comandos"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Terminal Speed Dial",
+      "properties": {
+        "terminalSpeedDial.commands": {
+          "type": "array",
+          "default": [
+            {
+              "label": "Angular Watch",
+              "default": "ng build --watch",
+              "byProject": {
+                "frontend": "ng build --watch --configuration development",
+                "backend": "ng build --watch --configuration production"
+              }
+            }
+          ],
+          "description": "Botões com default e byProject (nome da pasta do workspace)"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "package": "vsce package --no-dependencies"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/OWNER/terminal-speed-dial.git"
+  }
+}

@@ -1,55 +1,29 @@
 const vscode = require('vscode');
+const path = require('path');
 function activate(context) {
-  const provider = {
-    resolveWebviewView(view) {
-      view.webview.options = { enableScripts: true };
-      const refresh = () => {
-        const commands = vscode.workspace.getConfiguration('terminalSpeedDial').get('commands', []);
-        view.webview.html = makeHtml(commands);
-      };
-      refresh();
-      const sub = vscode.workspace.onDidChangeConfiguration(e => { if(e.affectsConfiguration('terminalSpeedDial.commands')) refresh(); });
-      context.subscriptions.push(sub);
-      view.webview.onDidReceiveMessage(async msg => {
-        if(!msg || msg.type !== 'run' || !Number.isInteger(msg.index)) return;
-        const commands = vscode.workspace.getConfiguration('terminalSpeedDial').get('commands', []);
-        const item = commands[msg.index];
-        const terminal = vscode.window.activeTerminal;
-        if(!terminal) { vscode.window.showWarningMessage('Seleciona uma consola primeiro.'); return; }
-        if(!item || typeof item !== 'object') return;
-        const folders = vscode.workspace.workspaceFolders || [];
-        const cwd = terminal.shellIntegration && terminal.shellIntegration.cwd ? terminal.shellIntegration.cwd.fsPath : null;
-        let folder = null;
-        if(cwd) {
-          const path = require('path');
-          folder = folders.filter(f => {const rel=path.relative(f.uri.fsPath,cwd);return rel === '' || (rel !== '..' && !rel.startsWith('..'+path.sep) && !path.isAbsolute(rel));})
-            .sort((a,b)=>b.uri.fsPath.length-a.uri.fsPath.length)[0];
-        }
-        // Fallback: identificar a consola pelo nome exato da pasta do workspace.
-        if(!folder) folder=folders.find(f => f.name === terminal.name);
-        const key = folder && folder.name;
-        const byProject = item.byProject && typeof item.byProject==='object' ? item.byProject : {};
-        const command = key && Object.prototype.hasOwnProperty.call(byProject,key) ? byProject[key] : item.default;
-        if(typeof command !== 'string' || !command.trim()) {
-          vscode.window.showWarningMessage('Sem comando para este projeto.'); return;
-        }
-        // Evitar enviar um comando específico de projeto quando não se sabe qual é.
-        if(!key && Object.keys(byProject).length) {
-          vscode.window.showWarningMessage('Projeto desconhecido. Ativa shell integration ou renomeia o terminal para o nome da pasta.'); return;
-        }
-        terminal.show(false);
-        terminal.sendText(command, true);
-      });
-    }
+ const provider = {resolveWebviewView(view) {
+  view.webview.options = {enableScripts:true};
+  const refresh = () => { const cmds=vscode.workspace.getConfiguration('terminalSpeedDial').get('commands',[]);
+   const buttons=cmds.map((x,i)=>`<button data-i="${i}">${esc(String(x.label || 'Comando'))}</button>`).join('');
+   view.webview.html=`<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><style>body{font-family:var(--vscode-font-family);padding:6px}button{margin:4px;padding:8px;background:var(--vscode-button-background);color:var(--vscode-button-foreground);border:0;border-radius:4px;cursor:pointer}</style></head><body>${buttons}<script>const v=acquireVsCodeApi();document.querySelectorAll('button').forEach(b=>b.onclick=()=>v.postMessage({i:Number(b.dataset.i)}));</script></body></html>`;
   };
-  context.subscriptions.push(vscode.window.registerWebviewViewProvider('terminalSpeedDial.buttons', provider));
+  refresh();
+  const update=vscode.workspace.onDidChangeConfiguration(e=>{if(e.affectsConfiguration('terminalSpeedDial.commands'))refresh();});
+  view.onDidDispose(()=>update.dispose());
+  view.webview.onDidReceiveMessage(m=>{
+   const t=vscode.window.activeTerminal;
+   if(!t){vscode.window.showWarningMessage('Seleciona uma consola.');return;}
+   const item=vscode.workspace.getConfiguration('terminalSpeedDial').get('commands',[])[m.i]; if(!item)return;
+   const folders=vscode.workspace.workspaceFolders||[];const cwd=t.shellIntegration&&t.shellIntegration.cwd&&t.shellIntegration.cwd.fsPath;
+   let folder=cwd&&folders.filter(f=>{const r=path.relative(f.uri.fsPath,cwd);return r===''||(r!=='..'&&!r.startsWith('..'+path.sep)&&!path.isAbsolute(r));}).sort((a,b)=>b.uri.fsPath.length-a.uri.fsPath.length)[0];
+   if(!folder)folder=folders.find(f=>f.name===t.name);
+   const variants=item.byProject||{};if(!folder&&Object.keys(variants).length){vscode.window.showWarningMessage('Projeto nao identificado. Renomeia a consola como a pasta do workspace ou ativa shell integration.');return;}
+   const command=folder&&Object.prototype.hasOwnProperty.call(variants,folder.name)?variants[folder.name]:item.default;
+   if(typeof command!=='string'||!command.trim()){vscode.window.showWarningMessage('Sem comando configurado.');return;}
+   t.show(false);t.sendText(command,true);
+  });
+ }};
+ context.subscriptions.push(vscode.window.registerWebviewViewProvider('terminalSpeedDial.buttons',provider,{webviewOptions:{retainContextWhenHidden:true}}));
 }
-function makeHtml(commands) {
-  let buttons = commands.map((item,idx)=>`<button type="button" data-index="${idx}">${escapeHtml(String(item.label || 'Comando '+(idx+1)))}</button>`).join('');
-  return `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
-<style>body{font-family:var(--vscode-font-family);padding:8px;margin:0}main{display:flex;flex-wrap:wrap;gap:8px}button{padding:8px 12px;background:var(--vscode-button-background);color:var(--vscode-button-foreground);border:0;border-radius:4px;cursor:pointer}button:hover{background:var(--vscode-button-hoverBackground)}button:focus-visible{outline:2px solid var(--vscode-focusBorder)}</style>
-</head><body><main>${buttons || '<p>Configura terminalSpeedDial.commands em settings.json</p>'}</main><script>const vscode=acquireVsCodeApi();document.querySelectorAll('button[data-index]').forEach(el=>el.addEventListener('click',()=>vscode.postMessage({type:'run',index:Number(el.dataset.index)})));</script></body></html>`;
-}
-function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-function deactivate(){}
-module.exports={activate,deactivate};
+function esc(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+module.exports={activate};

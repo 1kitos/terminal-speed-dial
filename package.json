@@ -2,7 +2,7 @@
   "name": "terminal-speed-dial-local",
   "displayName": "Terminal Speed Dial (Local)",
   "publisher": "local",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "engines": {
     "vscode": "^1.100.0"
   },
@@ -48,6 +48,22 @@
           "description": "Move o Speed Dial para dentro do Terminal na primeira ativação."
         }
       }
+    },
+    "commands": [
+      {
+        "command": "terminalSpeedDial.add",
+        "title": "Adicionar comando",
+        "icon": "$(add)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "terminalSpeedDial.add",
+          "when": "view == terminalSpeedDial.buttons",
+          "group": "navigation"
+        }
+      ]
     }
   }
 }

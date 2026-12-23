@@ -12,7 +12,7 @@
   ],
   "contributes": {
     "viewsContainers": {
-      "panel": [1
+      "panel": [
         {
           "id": "terminalSpeedDial",
           "title": "Speed Dial",

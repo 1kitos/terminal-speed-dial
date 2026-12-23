@@ -4,6 +4,7 @@ const path = require('path');
 const VIEW_ID = 'terminalSpeedDial.buttons';
 const SECTION = 'terminalSpeedDial';
 const MOVED_KEY = 'viewMovedToTerminal'; // marca que a vista já foi movida
+const REPOS_ROOT = 'Repos'; // root onde estão os repositórios clonados
 
 let currentView; // vista aberta, para lhe enviar mensagens
 
@@ -115,12 +116,16 @@ async function editCommand(index) {
   const item = getCommands()[index];
   if (!item) return;
 
-  // Opções: nome, comando default e cada exceção por projeto
+  const byProject = item.byProject || {};
+  const exceptions = Object.entries(byProject);
+
   const options = [
-    { label: 'Nome', description: item.label, field: 'label' },
-    { label: 'Comando default', description: item.default, field: 'default' },
-    ...Object.entries(item.byProject || {}).map(([project, cmd]) =>
-      ({ label: `Comando de ${project}`, description: cmd, project }))
+    { label: 'Nome', description: item.label, action: 'label' },
+    { label: 'Comando default', description: item.default, action: 'default' },
+    ...exceptions.map(([project, cmd]) =>
+      ({ label: `Comando de ${project}`, description: cmd, action: 'project', project })),
+    { label: 'Novo comando para um projeto…', action: 'new' },
+    ...(exceptions.length ? [{ label: 'Remover exceção de um projeto…', action: 'clear' }] : [])
   ];
 
   const choice = await vscode.window.showQuickPick(options, {
@@ -128,15 +133,68 @@ async function editCommand(index) {
   });
   if (!choice) return;
 
-  // A caixa começa com o valor atual
-  const value = await ask(choice.label, choice.description || '');
-  if (value === undefined) return;
+  let updated;
 
-  const updated = choice.project
-    ? { ...item, byProject: { ...item.byProject, [choice.project]: value } }
-    : { ...item, [choice.field]: value };
+  if (choice.action === 'label' || choice.action === 'default') {
+    // A caixa começa com o valor atual
+    const value = await ask(choice.label, item[choice.action] || '');
+    if (value === undefined) return;
+    updated = { ...item, [choice.action]: value };
+
+  } else if (choice.action === 'project') {
+    const value = await ask(choice.label, byProject[choice.project]);
+    if (value === undefined) return;
+    updated = { ...item, byProject: { ...byProject, [choice.project]: value } };
+
+  } else if (choice.action === 'new') {
+    // Só mostra projetos que ainda não têm exceção neste botão
+    const free = (await listProjects()).filter(p => !(p in byProject));
+    if (!free.length) {
+      vscode.window.showInformationMessage('Não há projetos sem exceção.');
+      return;
+    }
+    const project = await vscode.window.showQuickPick(free, { placeHolder: 'Projeto' });
+    if (!project) return;
+
+    const value = await ask(`Comando de ${project}`, item.default || '');
+    if (value === undefined) return;
+    updated = { ...item, byProject: { ...byProject, [project]: value } };
+
+  } else {
+    const project = await vscode.window.showQuickPick(Object.keys(byProject), {
+      placeHolder: 'Que projeto volta a usar o default?'
+    });
+    if (!project) return;
+
+    const remaining = { ...byProject };
+    delete remaining[project];
+    updated = { ...item, byProject: remaining };
+  }
 
   await saveCommands(getCommands().map((c, i) => (i === index ? updated : c)));
+}
+
+// ─── Projetos ────────────────────────────────────────────────
+
+// Projetos disponíveis: as subpastas da root Repos
+async function listProjects() {
+  const repos = (vscode.workspace.workspaceFolders || []).find(f => f.name === REPOS_ROOT);
+  if (!repos) return [];
+
+  const entries = await vscode.workspace.fs.readDirectory(repos.uri);
+  return entries
+    .filter(([name, type]) => type === vscode.FileType.Directory && !name.startsWith('.'))
+    .map(([name]) => name);
+}
+
+// Nome do projeto: a subpasta de Repos onde a consola está; senão, a root
+function findProject(terminal) {
+  const folder = findFolder(terminal);
+  if (folder?.name !== REPOS_ROOT) return folder?.name;
+
+  const cwd = terminal.shellIntegration?.cwd?.fsPath;
+  const sub = cwd && path.relative(folder.uri.fsPath, cwd).split(path.sep)[0];
+  return sub || terminal.name;
 }
 
 // ─── Executar ────────────────────────────────────────────────
@@ -169,19 +227,19 @@ function runCommand(index) {
   const item = getCommands()[index];
   if (!item) return;
 
-  const folder = findFolder(terminal);
+  const project = findProject(terminal);
   const variants = item.byProject || {};
 
-  if (!folder && Object.keys(variants).length) {
+  if (!project && Object.keys(variants).length) {
     vscode.window.showWarningMessage(
-      'Projeto não identificado. Renomeia a consola como a pasta do workspace ou ativa a shell integration.'
+      'Projeto não identificado. Renomeia a consola como o repo ou ativa a shell integration.'
     );
     return;
   }
 
   // A exceção do projeto tem prioridade sobre o default
-  const command = folder && Object.prototype.hasOwnProperty.call(variants, folder.name)
-    ? variants[folder.name]
+  const command = project && Object.prototype.hasOwnProperty.call(variants, project)
+    ? variants[project]
     : item.default;
 
   if (typeof command !== 'string' || !command.trim()) {

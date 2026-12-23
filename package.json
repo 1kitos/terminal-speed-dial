@@ -2,7 +2,7 @@
   "name": "terminal-speed-dial-local",
   "displayName": "Terminal Speed Dial (Local)",
   "publisher": "local",
-  "version": "0.0.9",
+  "version": "0.0.10",
   "engines": {
     "vscode": "^1.100.0"
   },

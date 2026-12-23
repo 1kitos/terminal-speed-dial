@@ -5,6 +5,8 @@ const VIEW_ID = 'terminalSpeedDial.buttons';
 const SECTION = 'terminalSpeedDial';
 const MOVED_KEY = 'viewMovedToTerminal'; // marca que a vista já foi movida
 
+let currentView; // vista aberta, para lhe enviar mensagens
+
 // ─── Ativação ────────────────────────────────────────────────
 
 function activate(context) {
@@ -14,7 +16,9 @@ function activate(context) {
       { resolveWebviewView },
       { webviewOptions: { retainContextWhenHidden: true } }
     ),
-    vscode.commands.registerCommand('terminalSpeedDial.add', addCommand)
+    vscode.commands.registerCommand('terminalSpeedDial.add', addCommand),
+    vscode.commands.registerCommand('terminalSpeedDial.remove', () => toggleMode('remove')),
+    vscode.commands.registerCommand('terminalSpeedDial.edit', () => toggleMode('edit'))
   );
 
   moveViewToTerminal(context);
@@ -41,7 +45,13 @@ async function moveViewToTerminal(context) {
 
 // ─── Vista ───────────────────────────────────────────────────
 
+// Os ícones − e ✎ do cabeçalho pedem à vista para mudar de modo
+function toggleMode(mode) {
+  currentView?.webview.postMessage({ mode });
+}
+
 function resolveWebviewView(view) {
+  currentView = view;
   view.webview.options = { enableScripts: true };
 
   const refresh = () => { view.webview.html = renderHtml(getCommands()); };
@@ -51,10 +61,13 @@ function resolveWebviewView(view) {
   const listener = vscode.workspace.onDidChangeConfiguration(e => {
     if (e.affectsConfiguration(`${SECTION}.commands`)) refresh();
   });
-  view.onDidDispose(() => listener.dispose());
+  view.onDidDispose(() => {
+    listener.dispose();
+    currentView = undefined;
+  });
 
   // Cada mensagem diz a ação e, se preciso, o índice do botão
-  const actions = { run: runCommand, add: addCommand, remove: removeCommand, edit: editCommand };
+  const actions = { run: runCommand, remove: removeCommand, edit: editCommand };
   view.webview.onDidReceiveMessage(msg => actions[msg.action]?.(msg.i));
 }
 
@@ -203,11 +216,6 @@ function renderHtml(commands) {
       color: var(--vscode-button-foreground);
     }
 
-    /* Ações (+ − ✎) no canto superior direito */
-    .toolbar { display: flex; justify-content: flex-end; gap: 4px; margin-bottom: 8px; }
-    .tool { width: 26px; height: 26px; }
-    .tool.active { outline: 2px solid var(--vscode-focusBorder); }
-
     /* Comandos em 2 colunas, todos do mesmo tamanho */
     .grid {
       display: grid;
@@ -224,11 +232,6 @@ function renderHtml(commands) {
   </style>
 </head>
 <body>
-  <div class="toolbar">
-    <button class="tool" id="add" title="Adicionar">+</button>
-    <button class="tool" id="remove" title="Apagar (3 cliques)">−</button>
-    <button class="tool" id="edit" title="Editar">✎</button>
-  </div>
   <div class="grid">${buttons}</div>
   <script>
     const vscode = acquireVsCodeApi();
@@ -252,14 +255,12 @@ function renderHtml(commands) {
     function setMode(next) {
       disarm();
       mode = mode === next ? 'run' : next;
-      document.body.className = mode;
-      document.getElementById('remove').classList.toggle('active', mode === 'remove');
-      document.getElementById('edit').classList.toggle('active', mode === 'edit');
+      document.body.classList.remove('remove', 'edit');
+      document.body.classList.add(mode);
     }
 
-    document.getElementById('add').onclick = () => vscode.postMessage({ action: 'add' });
-    document.getElementById('remove').onclick = () => setMode('remove');
-    document.getElementById('edit').onclick = () => setMode('edit');
+    // Mensagens dos ícones do cabeçalho
+    window.addEventListener('message', e => setMode(e.data.mode));
 
     document.querySelectorAll('.cmd').forEach(b => {
       b.dataset.label = b.textContent;

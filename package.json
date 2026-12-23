@@ -2,7 +2,7 @@
   "name": "terminal-speed-dial-local",
   "displayName": "Terminal Speed Dial (Local)",
   "publisher": "local",
-  "version": "0.0.7",
+  "version": "0.0.9",
   "engines": {
     "vscode": "^1.100.0"
   },
@@ -54,6 +54,16 @@
         "command": "terminalSpeedDial.add",
         "title": "Adicionar comando",
         "icon": "$(add)"
+      },
+      {
+        "command": "terminalSpeedDial.remove",
+        "title": "Apagar comando",
+        "icon": "$(remove)"
+      },
+      {
+        "command": "terminalSpeedDial.edit",
+        "title": "Editar comando",
+        "icon": "$(edit)"
       }
     ],
     "menus": {
@@ -61,7 +71,17 @@
         {
           "command": "terminalSpeedDial.add",
           "when": "view == terminalSpeedDial.buttons",
-          "group": "navigation"
+          "group": "navigation@1"
+        },
+        {
+          "command": "terminalSpeedDial.remove",
+          "when": "view == terminalSpeedDial.buttons",
+          "group": "navigation@2"
+        },
+        {
+          "command": "terminalSpeedDial.edit",
+          "when": "view == terminalSpeedDial.buttons",
+          "group": "navigation@3"
         }
       ]
     }

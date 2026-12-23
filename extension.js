@@ -122,29 +122,25 @@ function runCommand(index) {
   terminal.sendText(command, true);
 }
 
-// Cria um botão novo, grava-o no workspace e corre-o
+// Cria um botão novo e grava-o no workspace (não o executa)
 async function addCommand() {
-  const command = await vscode.window.showInputBox({
-    prompt: 'Comando (com argumentos)',
-    ignoreFocusOut: true
-  });
-  if (!command?.trim()) return; // Esc ou vazio: cancela
-
   const label = await vscode.window.showInputBox({
     prompt: 'Nome do botão',
-    value: command,
     ignoreFocusOut: true
   });
-  if (label === undefined) return; // Esc: cancela
+  if (!label?.trim()) return; // Esc ou vazio: cancela
 
-  const commands = getCommands();
-  const updated = [...commands, { label: label || command, default: command, byProject: {} }];
+  const command = await vscode.window.showInputBox({
+    prompt: `Comando para "${label}" (com argumentos)`,
+    ignoreFocusOut: true
+  });
+  if (!command?.trim()) return;
+
+  const updated = [...getCommands(), { label, default: command, byProject: {} }];
 
   await vscode.workspace
     .getConfiguration(SECTION)
     .update('commands', updated, vscode.ConfigurationTarget.Workspace);
-
-  runCommand(commands.length); // índice do botão acabado de criar
 }
 
 // ─── HTML (a separar para um ficheiro próprio) ───────────────

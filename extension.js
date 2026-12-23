@@ -59,7 +59,7 @@ function resolveWebviewView(view) {
   view.onDidDispose(() => listener.dispose());
 
   // Cada clique envia o índice do botão
-  view.webview.onDidReceiveMessage(msg => runCommand(msg.i));
+  view.webview.onDidReceiveMessage(msg => msg.add ? addCommand() : runCommand(msg.i));
 }
 
 // ─── Comandos ────────────────────────────────────────────────
@@ -169,11 +169,17 @@ function renderHtml(commands) {
 </head>
 <body>
   ${buttons}
+  <button id="add" title="Adicionar comando">+</button>
   <script>
     const vscode = acquireVsCodeApi();
-    document.querySelectorAll('button').forEach(b => {
+
+    // Botões de comando: enviam o índice
+    document.querySelectorAll('button[data-i]').forEach(b => {
       b.onclick = () => vscode.postMessage({ i: Number(b.dataset.i) });
     });
+
+    // Botão +: pede para criar um comando
+    document.getElementById('add').onclick = () => vscode.postMessage({ add: true });
   </script>
 </body>
 </html>`;

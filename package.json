@@ -8,7 +8,7 @@
   },
   "main": "./extension.js",
   "activationEvents": [
-    "onView:terminalSpeedDial.buttons"
+    "onStartupFinished"
   ],
   "contributes": {
     "viewsContainers": {
@@ -41,6 +41,11 @@
               "byProject": {}
             }
           ]
+        },
+        "terminalSpeedDial.moveToTerminal": {
+          "type": "boolean",
+          "default": true,
+          "description": "Move o Speed Dial para dentro do Terminal na primeira ativação."
         }
       }
     }

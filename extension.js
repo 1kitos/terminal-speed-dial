@@ -1,29 +1,159 @@
 const vscode = require('vscode');
 const path = require('path');
+
+const VIEW_ID = 'terminalSpeedDial.buttons';
+const SECTION = 'terminalSpeedDial';
+const MOVED_KEY = 'viewMovedToTerminal'; // marca que a vista já foi movida
+
+// ─── Ativação ────────────────────────────────────────────────
+
 function activate(context) {
- const provider = {resolveWebviewView(view) {
-  view.webview.options = {enableScripts:true};
-  const refresh = () => { const cmds=vscode.workspace.getConfiguration('terminalSpeedDial').get('commands',[]);
-   const buttons=cmds.map((x,i)=>`<button data-i="${i}">${esc(String(x.label || 'Comando'))}</button>`).join('');
-   view.webview.html=`<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><style>body{font-family:var(--vscode-font-family);padding:6px}button{margin:4px;padding:8px;background:var(--vscode-button-background);color:var(--vscode-button-foreground);border:0;border-radius:4px;cursor:pointer}</style></head><body>${buttons}<script>const v=acquireVsCodeApi();document.querySelectorAll('button').forEach(b=>b.onclick=()=>v.postMessage({i:Number(b.dataset.i)}));</script></body></html>`;
-  };
-  refresh();
-  const update=vscode.workspace.onDidChangeConfiguration(e=>{if(e.affectsConfiguration('terminalSpeedDial.commands'))refresh();});
-  view.onDidDispose(()=>update.dispose());
-  view.webview.onDidReceiveMessage(m=>{
-   const t=vscode.window.activeTerminal;
-   if(!t){vscode.window.showWarningMessage('Seleciona uma consola.');return;}
-   const item=vscode.workspace.getConfiguration('terminalSpeedDial').get('commands',[])[m.i]; if(!item)return;
-   const folders=vscode.workspace.workspaceFolders||[];const cwd=t.shellIntegration&&t.shellIntegration.cwd&&t.shellIntegration.cwd.fsPath;
-   let folder=cwd&&folders.filter(f=>{const r=path.relative(f.uri.fsPath,cwd);return r===''||(r!=='..'&&!r.startsWith('..'+path.sep)&&!path.isAbsolute(r));}).sort((a,b)=>b.uri.fsPath.length-a.uri.fsPath.length)[0];
-   if(!folder)folder=folders.find(f=>f.name===t.name);
-   const variants=item.byProject||{};if(!folder&&Object.keys(variants).length){vscode.window.showWarningMessage('Projeto nao identificado. Renomeia a consola como a pasta do workspace ou ativa shell integration.');return;}
-   const command=folder&&Object.prototype.hasOwnProperty.call(variants,folder.name)?variants[folder.name]:item.default;
-   if(typeof command!=='string'||!command.trim()){vscode.window.showWarningMessage('Sem comando configurado.');return;}
-   t.show(false);t.sendText(command,true);
-  });
- }};
- context.subscriptions.push(vscode.window.registerWebviewViewProvider('terminalSpeedDial.buttons',provider,{webviewOptions:{retainContextWhenHidden:true}}));
+  context.subscriptions.push(
+    vscode.window.registerWebviewViewProvider(
+      VIEW_ID,
+      { resolveWebviewView },
+      { webviewOptions: { retainContextWhenHidden: true } }
+    )
+  );
+
+  moveViewToTerminal(context);
 }
-function esc(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-module.exports={activate};
+
+// ─── Posicionamento ──────────────────────────────────────────
+
+// Move o Speed Dial para dentro do Terminal, uma única vez,
+// para não desfazer ajustes feitos à mão depois.
+async function moveViewToTerminal(context) {
+  const enabled = vscode.workspace.getConfiguration(SECTION).get('moveToTerminal', true);
+  if (!enabled || context.globalState.get(MOVED_KEY)) return;
+
+  try {
+    // Comando interno do VS Code (não documentado)
+    await vscode.commands.executeCommand('vscode.moveViews', {
+      viewIds: [VIEW_ID],
+      destinationId: 'terminal'
+    });
+    await context.globalState.update(MOVED_KEY, true);
+  } catch (err) {
+    console.error('Speed Dial: não foi possível mover a vista', err);
+  }
+}
+
+// ─── Vista ───────────────────────────────────────────────────
+
+// Chamada pelo VS Code quando a vista fica visível pela primeira vez
+function resolveWebviewView(view) {
+  view.webview.options = { enableScripts: true };
+
+  const refresh = () => { view.webview.html = renderHtml(getCommands()); };
+  refresh();
+
+  // Redesenha os botões quando os comandos mudam nas settings
+  const listener = vscode.workspace.onDidChangeConfiguration(e => {
+    if (e.affectsConfiguration(`${SECTION}.commands`)) refresh();
+  });
+  view.onDidDispose(() => listener.dispose());
+
+  // Cada clique envia o índice do botão
+  view.webview.onDidReceiveMessage(msg => runCommand(msg.i));
+}
+
+// ─── Comandos ────────────────────────────────────────────────
+
+function getCommands() {
+  return vscode.workspace.getConfiguration(SECTION).get('commands', []);
+}
+
+// Descobre a root da consola: primeiro pelo cwd, depois pelo nome
+function findFolder(terminal) {
+  const folders = vscode.workspace.workspaceFolders || [];
+  const cwd = terminal.shellIntegration?.cwd?.fsPath;
+
+  const isInside = folder => {
+    const rel = path.relative(folder.uri.fsPath, cwd);
+    return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
+  };
+
+  // Se várias roots contiverem o cwd, ganha a mais específica (caminho maior)
+  const byCwd = cwd && folders
+    .filter(isInside)
+    .sort((a, b) => b.uri.fsPath.length - a.uri.fsPath.length)[0];
+
+  return byCwd || folders.find(f => f.name === terminal.name);
+}
+
+// Envia para a consola ativa o comando do botão clicado
+function runCommand(index) {
+  const terminal = vscode.window.activeTerminal;
+  if (!terminal) {
+    vscode.window.showWarningMessage('Seleciona uma consola.');
+    return;
+  }
+
+  const item = getCommands()[index];
+  if (!item) return;
+
+  const folder = findFolder(terminal);
+  const variants = item.byProject || {};
+
+  // Sem projeto identificado, só avança se o botão não depender dele
+  if (!folder && Object.keys(variants).length) {
+    vscode.window.showWarningMessage(
+      'Projeto não identificado. Renomeia a consola como a pasta do workspace ou ativa a shell integration.'
+    );
+    return;
+  }
+
+  // A exceção do projeto tem prioridade sobre o default
+  const command = folder && Object.prototype.hasOwnProperty.call(variants, folder.name)
+    ? variants[folder.name]
+    : item.default;
+
+  if (typeof command !== 'string' || !command.trim()) {
+    vscode.window.showWarningMessage('Sem comando configurado.');
+    return;
+  }
+
+  terminal.show(false);
+  terminal.sendText(command, true);
+}
+
+// ─── HTML (a separar para um ficheiro próprio) ───────────────
+
+function renderHtml(commands) {
+  const buttons = commands
+    .map((c, i) => `<button data-i="${i}">${esc(String(c.label || 'Comando'))}</button>`)
+    .join('');
+
+  return `<!DOCTYPE html>
+<html>
+<head>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+  <style>
+    body { font-family: var(--vscode-font-family); padding: 6px; }
+    button {
+      margin: 4px; padding: 8px; border: 0; border-radius: 4px; cursor: pointer;
+      background: var(--vscode-button-background);
+      color: var(--vscode-button-foreground);
+    }
+  </style>
+</head>
+<body>
+  ${buttons}
+  <script>
+    const vscode = acquireVsCodeApi();
+    document.querySelectorAll('button').forEach(b => {
+      b.onclick = () => vscode.postMessage({ i: Number(b.dataset.i) });
+    });
+  </script>
+</body>
+</html>`;
+}
+
+// Escapa texto antes de o meter no HTML
+function esc(s) {
+  return s.replace(/[&<>"']/g, c =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+module.exports = { activate };

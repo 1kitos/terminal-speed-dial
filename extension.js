@@ -187,14 +187,21 @@ async function listProjects() {
     .map(([name]) => name);
 }
 
-// Nome do projeto: a subpasta de Repos onde a consola está; senão, a root
+// Nome do projeto = nome da pasta em Repos, mesmo que a root tenha sido renomeada
 function findProject(terminal) {
   const folder = findFolder(terminal);
-  if (folder?.name !== REPOS_ROOT) return folder?.name;
+  const repos = (vscode.workspace.workspaceFolders || []).find(f => f.name === REPOS_ROOT);
+  if (!folder || !repos) return folder?.name;
 
-  const cwd = terminal.shellIntegration?.cwd?.fsPath;
-  const sub = cwd && path.relative(folder.uri.fsPath, cwd).split(path.sep)[0];
-  return sub || terminal.name;
+  if (folder.name === REPOS_ROOT) {
+    const cwd = terminal.shellIntegration?.cwd?.fsPath;
+    const sub = cwd && path.relative(repos.uri.fsPath, cwd).split(path.sep)[0];
+    return sub || terminal.name;
+  }
+
+  const rel = path.relative(repos.uri.fsPath, folder.uri.fsPath);
+  const inRepos = rel && !rel.startsWith('..') && !path.isAbsolute(rel);
+  return inRepos ? rel.split(path.sep)[0] : folder.name;
 }
 
 // ─── Executar ────────────────────────────────────────────────
